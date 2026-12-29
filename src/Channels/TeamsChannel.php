@@ -24,16 +24,17 @@ final class TeamsChannel implements ChannelInterface
     {
         $webhookUrl = $notifiable->routeNotificationFor('teams');
 
-        if (empty($webhookUrl)) {
+        if (!is_string($webhookUrl) || $webhookUrl === '') {
             return;
         }
 
-        $message = $notification->toTeams($notifiable);
+        $message = is_callable([$notification, 'toTeams']) ? $notification->toTeams($notifiable) : null;
 
         if (!$message instanceof TeamsMessage) {
+            $text = $notification->toArray($notifiable)['message'] ?? null;
             $message = (new TeamsMessage())
                 ->title('Notification')
-                ->text($notification->toArray($notifiable)['message'] ?? '');
+                ->text(is_string($text) ? $text : '');
         }
 
         $this->dispatch($webhookUrl, $message->toJson());
@@ -54,7 +55,6 @@ final class TeamsChannel implements ChannelInterface
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $error = curl_error($ch);
-        curl_close($ch);
 
         if ($response === false) {
             throw new \RuntimeException("Teams webhook failed: {$error}");

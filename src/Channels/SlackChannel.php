@@ -24,16 +24,16 @@ final class SlackChannel implements ChannelInterface
     {
         $webhookUrl = $notifiable->routeNotificationFor('slack');
 
-        if (empty($webhookUrl)) {
+        if (!is_string($webhookUrl) || $webhookUrl === '') {
             return; // No Slack webhook configured
         }
 
-        $message = $notification->toSlack($notifiable);
+        $message = is_callable([$notification, 'toSlack']) ? $notification->toSlack($notifiable) : null;
 
         if (!$message instanceof SlackMessage) {
             // Fall back to simple text
-            $message = (new SlackMessage())
-                ->text($notification->toArray($notifiable)['message'] ?? 'Notification');
+            $text = $notification->toArray($notifiable)['message'] ?? null;
+            $message = (new SlackMessage())->text(is_string($text) ? $text : 'Notification');
         }
 
         $this->dispatch($webhookUrl, $message->toJson());
@@ -57,7 +57,6 @@ final class SlackChannel implements ChannelInterface
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $error = curl_error($ch);
-        curl_close($ch);
 
         if ($response === false) {
             throw new \RuntimeException("Slack webhook failed: {$error}");

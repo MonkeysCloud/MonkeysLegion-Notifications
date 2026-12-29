@@ -1,9 +1,9 @@
 <?php
 
+declare(strict_types=1);
+
 namespace MonkeysLegion\Notifications;
 
-use MonkeysLegion\DI\Container;
-use MonkeysLegion\Logger\Contracts\MonkeysLoggerInterface;
 use MonkeysLegion\Notifications\Channels\ChannelInterface;
 use MonkeysLegion\Notifications\Contracts\NotifiableInterface;
 use MonkeysLegion\Notifications\Contracts\NotificationInterface;
@@ -11,7 +11,7 @@ use MonkeysLegion\Notifications\Events\NotificationFailed;
 use MonkeysLegion\Notifications\Events\NotificationSent;
 use MonkeysLegion\Notifications\Jobs\SendNotificationJob;
 use MonkeysLegion\Queue\Contracts\ShouldQueue;
-use MonkeysLegion\Queue\Dispatcher\QueueDispatcher;
+use MonkeysLegion\Queue\Contracts\QueueDispatcherInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Throwable;
 
@@ -33,7 +33,7 @@ class NotificationManager
 
     public function __construct(
         protected ?EventDispatcherInterface $events = null,
-        protected ?QueueDispatcher $queue = null
+        protected ?QueueDispatcherInterface $queue = null
     ) {}
 
     /**

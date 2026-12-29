@@ -1,14 +1,16 @@
 <?php
 
+declare(strict_types=1);
+
 namespace MonkeysLegion\Notifications\Jobs;
 
 use MonkeysLegion\DI\Traits\ContainerAware;
-use MonkeysLegion\Logger\Contracts\MonkeysLoggerInterface;
 use MonkeysLegion\Notifications\Contracts\NotifiableInterface;
 use MonkeysLegion\Notifications\Contracts\NotificationInterface;
 use MonkeysLegion\Notifications\NotificationManager;
 use MonkeysLegion\Queue\Contracts\ShouldQueue;
 use MonkeysLegion\Queue\Contracts\DispatchableJobInterface;
+use Psr\Log\LoggerInterface;
 
 class SendNotificationJob implements ShouldQueue, DispatchableJobInterface
 {
@@ -33,8 +35,12 @@ class SendNotificationJob implements ShouldQueue, DispatchableJobInterface
             $manager = $this->resolve(NotificationManager::class);
             $manager->sendNow($this->notifiable, $this->notification);
         } catch (\Throwable $e) {
-            /** @var MonkeysLoggerInterface $logger */
-            $logger = $this->resolve(MonkeysLoggerInterface::class);
+            if (!$this->has(LoggerInterface::class)) {
+                throw $e;
+            }
+
+            /** @var LoggerInterface $logger */
+            $logger = $this->resolve(LoggerInterface::class);
             $logger->warning('Failed to dispatch SendNotificationJob', [
                 'notifiable' => $this->notifiable,
                 'notification' => $this->notification,

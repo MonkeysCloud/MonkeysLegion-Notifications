@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace MonkeysLegion\Notifications\Channels;
 
 use MonkeysLegion\Notifications\Contracts\NotifiableInterface;
 use MonkeysLegion\Notifications\Contracts\NotificationInterface;
-use MonkeysLegion\Query\QueryBuilder;
+use MonkeysLegion\Query\Query\QueryBuilder;
 
 class DatabaseChannel implements ChannelInterface
 {
@@ -24,7 +26,7 @@ class DatabaseChannel implements ChannelInterface
     {
         $notifiableId = $notifiable->routeNotificationFor('database');
 
-        $this->query->insert($this->table, [
+        (clone $this->query)->table($this->table)->insert([
             'id' => $this->generateUuid(),
             'notifiable_type' => get_class($notifiable),
             'notifiable_id' => is_scalar($notifiableId) ? (string) $notifiableId : '',
