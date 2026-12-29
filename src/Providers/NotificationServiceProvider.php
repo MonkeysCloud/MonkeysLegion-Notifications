@@ -1,8 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace MonkeysLegion\Notifications\Providers;
 
-use MonkeysLegion\Core\Attributes\Provider;
+use MonkeysLegion\Core\Attribute\Provider;
 use MonkeysLegion\DI\Traits\ContainerAware;
 use MonkeysLegion\Events\ListenerProvider;
 use MonkeysLegion\Mail\Mailer;
@@ -12,7 +14,7 @@ use MonkeysLegion\Notifications\Channels\MailChannel;
 use MonkeysLegion\Notifications\Channels\DatabaseChannel;
 use MonkeysLegion\Notifications\NotificationListener;
 use MonkeysLegion\Notifications\NotificationManager;
-use MonkeysLegion\Query\QueryBuilder;
+use MonkeysLegion\Query\Query\QueryBuilder;
 use MonkeysLegion\Queue\Contracts\QueueDispatcherInterface;
 use MonkeysLegion\Template\Renderer;
 use Psr\EventDispatcher\EventDispatcherInterface;
@@ -63,9 +65,11 @@ class NotificationServiceProvider
         self::$processor = new AttributeProcessor(self::$manager);
         $container->set(AttributeProcessor::class, self::$processor);
 
-        // pre-register the ListenerProvider so that it can be injected into the NotificationListener
-        self::$listenerProvider = new ListenerProvider();
-        $container->set(ListenerProvider::class, self::$listenerProvider);
+        // Reuse the framework's listener registry so its dispatcher sees our listeners.
+        /** @var ListenerProvider $listenerProvider */
+        $listenerProvider = $container->get(ListenerProvider::class);
+        self::$listenerProvider = $listenerProvider;
+        $container->set(ListenerProvider::class, $listenerProvider);
 
         // Now we can create the NotificationListener with the pre-registered dependencies
         self::$listener = new NotificationListener(

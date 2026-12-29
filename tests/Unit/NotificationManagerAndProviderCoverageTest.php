@@ -1,13 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Tests\Unit;
 
-set_error_handler(function ($errno, $errstr, $errfile, $errline) {
-    fwrite(STDERR, "\n\n!!! FOUND IT !!!\n$errstr in $errfile on line $errline\n\n");
-    return false; // Let PHPUnit continue its own handling
-});
-
-
+use MonkeysLegion\Database\Connection\ConnectionManager;
 use MonkeysLegion\Events\ListenerProvider;
 use MonkeysLegion\Mail\Mailer;
 use MonkeysLegion\Notifications\Attributes\AttributeProcessor;
@@ -18,12 +15,11 @@ use MonkeysLegion\Notifications\Events\NotificationFailed;
 use MonkeysLegion\Notifications\Jobs\SendNotificationJob;
 use MonkeysLegion\Notifications\NotificationListener;
 use MonkeysLegion\Notifications\NotificationManager;
-use MonkeysLegion\Query\QueryBuilder;
-use MonkeysLegion\Database\SQLite\Connection as SqliteConnection;
+use MonkeysLegion\Query\Query\QueryBuilder;
 use MonkeysLegion\DI\Container;
 use MonkeysLegion\Mlc\Config;
 use MonkeysLegion\Notifications\Providers\NotificationServiceProvider;
-use MonkeysLegion\Queue\Dispatcher\QueueDispatcher;
+use MonkeysLegion\Queue\Contracts\QueueDispatcherInterface;
 use MonkeysLegion\Template\Contracts\CompilerInterface;
 use MonkeysLegion\Template\Contracts\LoaderInterface;
 use MonkeysLegion\Template\Contracts\ParserInterface;
@@ -33,6 +29,7 @@ use PHPUnit\Framework\Attributes\CoversTrait;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Log\LoggerInterface;
 
 #[CoversClass(NotificationManager::class)]
 #[CoversClass(SendNotificationJob::class)]
@@ -101,7 +98,7 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
         $manager->extend('broken', fn() => $channel);
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains('fail');
+        $this->expectExceptionMessage('fail');
         $manager->send($notifiable, $notification);
     }
 
@@ -120,7 +117,7 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
         $manager = new NotificationManager();
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains('Driver [missing] not supported.');
+        $this->expectExceptionMessage('Driver [missing] not supported.');
         $manager->send($notifiable, $notification);
     }
 
@@ -147,27 +144,35 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
 
         $failingManager = $this->createStub(NotificationManager::class);
         $failingManager->method('sendNow')->willThrowException(new \RuntimeException('x'));
-        $logger = new class implements \MonkeysLegion\Logger\Contracts\MonkeysLoggerInterface {
-            public function smartLog(\Stringable|string $message, array $context = []): void {}
-            public function emergency(\Stringable|string $message, array $context = []): void {}
-            public function alert(\Stringable|string $message, array $context = []): void {}
-            public function critical(\Stringable|string $message, array $context = []): void {}
-            public function error(\Stringable|string $message, array $context = []): void {}
-            public function warning(\Stringable|string $message, array $context = []): void {}
-            public function notice(\Stringable|string $message, array $context = []): void {}
-            public function info(\Stringable|string $message, array $context = []): void {}
-            public function debug(\Stringable|string $message, array $context = []): void {}
-            public function log($level, \Stringable|string $message, array $context = []): void {}
-        };
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('warning')->with(
+            'Failed to dispatch SendNotificationJob',
+            ['notifiable' => $notifiable, 'notification' => $notification, 'message' => 'x'],
+        );
 
         $container = new \MonkeysLegion\DI\Container([
             NotificationManager::class => $failingManager,
-            \MonkeysLegion\Logger\Contracts\MonkeysLoggerInterface::class => $logger,
+            LoggerInterface::class => $logger,
         ]);
         \MonkeysLegion\DI\Container::setInstance($container);
         $job->handle();
+    }
 
-        $this->addToAssertionCount(1);
+    #[Test]
+    public function send_notification_job_preserves_original_exception_without_a_logger(): void
+    {
+        $failure = new \RuntimeException('delivery failed');
+        $manager = $this->createStub(NotificationManager::class);
+        $manager->method('sendNow')->willThrowException($failure);
+        Container::setInstance(new Container([NotificationManager::class => $manager]));
+
+        $job = new SendNotificationJob(
+            $this->createStub(NotifiableInterface::class),
+            $this->createStub(NotificationInterface::class),
+        );
+
+        $this->expectExceptionObject($failure);
+        $job->handle();
     }
 
     #[Test]
@@ -211,8 +216,9 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
     #[Test]
     public function service_provider_registers_extensions_with_default_and_custom_table(): void
     {
-        Container::setInstance(new Container());
-        $queue = $this->createStub(QueueDispatcher::class);
+        $listeners = new ListenerProvider();
+        Container::setInstance(new Container([ListenerProvider::class => $listeners]));
+        $queue = $this->createStub(QueueDispatcherInterface::class);
         $provider = new NotificationServiceProvider();
 
         $mailer = $this->getMockBuilder(Mailer::class)
@@ -235,8 +241,10 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
         $loader->method('getSourcePath')->willReturn($viewFile);
         $renderer = new Renderer($parser, $compiler, $loader, false, $base . '/cache');
 
-        $conn = new SqliteConnection(['memory' => true]);
-        $conn->connect();
+        $connections = ConnectionManager::fromArray([
+            'default' => ['driver' => 'sqlite', 'memory' => true],
+        ]);
+        $conn = $connections->write();
         $conn->pdo()->exec(
             'CREATE TABLE notifications (
                 id TEXT PRIMARY KEY,
@@ -248,14 +256,14 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
                 updated_at TEXT NOT NULL
             )'
         );
-        $query = new QueryBuilder($conn);
+        $conn->pdo()->exec('CREATE TABLE custom_notifications AS SELECT * FROM notifications WHERE 0');
+        $query = new QueryBuilder($connections);
 
-        $config = new Config(['table' => 'notifications']);
-        $provider->register($mailer, $renderer, $query, $events, $queue,  $config);
+        $provider->register($mailer, $renderer, $query, $events, $queue);
         $manager = NotificationServiceProvider::getManager();
         $this->assertInstanceOf(NotificationManager::class, $manager);
         $this->assertInstanceOf(AttributeProcessor::class, $provider->getAttributeProcessor());
-        $this->assertInstanceOf(ListenerProvider::class, $provider->getListenerProvider());
+        $this->assertSame($listeners, $provider->getListenerProvider());
         $this->assertInstanceOf(NotificationListener::class, $provider->getListener());
 
         $notifiable = new class implements NotifiableInterface {
@@ -308,8 +316,11 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
         };
         $manager->send($notifiable, $databaseNotification);
 
-        $count = (int) $conn->pdo()->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
-        $this->assertGreaterThanOrEqual(1, $count);
+        $provider->register($mailer, $renderer, $query, $events, $queue, new Config(['table' => 'custom_notifications']));
+        NotificationServiceProvider::getManager()->send($notifiable, $databaseNotification);
+
+        $this->assertSame(1, (int) $conn->pdo()->query('SELECT COUNT(*) FROM notifications')->fetchColumn());
+        $this->assertSame(1, (int) $conn->pdo()->query('SELECT COUNT(*) FROM custom_notifications')->fetchColumn());
     }
 
     #[Test]
@@ -317,7 +328,7 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
         Container::setInstance(new Container());
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains('NotificationManager not registered yet.');
+        $this->expectExceptionMessage('NotificationManager not registered yet.');
         NotificationServiceProvider::getManager();
     }
 
@@ -327,7 +338,7 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
         $provider = new NotificationServiceProvider();
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains('AttributeProcessor not registered yet.');
+        $this->expectExceptionMessage('AttributeProcessor not registered yet.');
         $provider->getAttributeProcessor();
     }
 
@@ -337,7 +348,7 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
         $provider = new NotificationServiceProvider();
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains('ListenerProvider not registered yet.');
+        $this->expectExceptionMessage('ListenerProvider not registered yet.');
         $provider->getListenerProvider();
     }
 
@@ -347,7 +358,7 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
         $provider = new NotificationServiceProvider();
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessageIsOrContains('NotificationListener not registered yet.');
+        $this->expectExceptionMessage('NotificationListener not registered yet.');
         $provider->getListener();
     }
 

@@ -21,7 +21,7 @@ namespace MonkeysLegion\Notifications\Messages;
  */
 final class TeamsMessage
 {
-    /** @var array<string, mixed> */
+    /** @var array{title?: string, text?: string, sections?: list<array{title: string, text?: string}>, potentialAction?: list<array{'@type': string, name: string, targets: list<array{os: string, uri: string}>}>} */
     private array $body = [];
 
     /** @var list<array<string, mixed>> */
@@ -120,16 +120,12 @@ final class TeamsMessage
             $payload['themeColor'] = $this->themeColor;
         }
 
-        // Add facts as a section
-        if (!empty($this->facts)) {
-            $payload['sections'][] = [
-                'facts' => $this->facts,
-            ];
+        $sections = $this->body['sections'] ?? [];
+        if ($this->facts !== []) {
+            array_unshift($sections, ['facts' => $this->facts]);
         }
-
-        // Add custom sections
-        foreach ($this->body['sections'] ?? [] as $section) {
-            $payload['sections'][] = $section;
+        if ($sections !== []) {
+            $payload['sections'] = $sections;
         }
 
         // Add actions

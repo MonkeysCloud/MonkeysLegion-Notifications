@@ -34,12 +34,13 @@ final class WebhookChannel implements ChannelInterface
     {
         $webhookUrl = $notifiable->routeNotificationFor('webhook');
 
-        if (empty($webhookUrl)) {
+        if (!is_string($webhookUrl) || $webhookUrl === '') {
             return;
         }
 
+        $data = $notification->toArray($notifiable);
         $payload = json_encode(
-            $notification->toArray($notifiable),
+            $data,
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE,
         );
 
@@ -47,9 +48,9 @@ final class WebhookChannel implements ChannelInterface
             ? hash_hmac('sha256', $payload, $this->secret)
             : '';
 
-        $eventName = $notification->toArray($notifiable)['event'] ?? 'notification';
+        $eventName = $data['event'] ?? null;
 
-        $this->dispatch($webhookUrl, $payload, $signature, $eventName);
+        $this->dispatch($webhookUrl, $payload, $signature, is_string($eventName) ? $eventName : 'notification');
     }
 
     private function dispatch(string $url, string $payload, string $signature, string $event): void
@@ -83,7 +84,7 @@ final class WebhookChannel implements ChannelInterface
             $response = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $error = curl_error($ch);
-            curl_close($ch);
+            unset($ch);
 
             if ($response !== false && $httpCode >= 200 && $httpCode < 300) {
                 return; // Success

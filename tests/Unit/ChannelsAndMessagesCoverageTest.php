@@ -1,8 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Tests\Unit;
 
-use MonkeysLegion\Database\SQLite\Connection as SqliteConnection;
+use MonkeysLegion\Database\Connection\ConnectionManager;
 use MonkeysLegion\Mail\Mailer;
 use MonkeysLegion\Notifications\Channels\DatabaseChannel;
 use MonkeysLegion\Notifications\Channels\MailChannel;
@@ -13,7 +15,9 @@ use MonkeysLegion\Notifications\Events\NotificationSent;
 use MonkeysLegion\Notifications\Exceptions\CouldNotSendNotification;
 use MonkeysLegion\Notifications\Messages\DatabaseMessage;
 use MonkeysLegion\Notifications\Messages\MailMessage;
-use MonkeysLegion\Query\QueryBuilder;
+use MonkeysLegion\Notifications\Messages\SlackMessage;
+use MonkeysLegion\Notifications\Messages\TeamsMessage;
+use MonkeysLegion\Query\Query\QueryBuilder;
 use MonkeysLegion\Template\Contracts\CompilerInterface;
 use MonkeysLegion\Template\Contracts\LoaderInterface;
 use MonkeysLegion\Template\Contracts\ParserInterface;
@@ -25,6 +29,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(DatabaseChannel::class)]
 #[CoversClass(MailChannel::class)]
 #[CoversClass(MailMessage::class)]
+#[CoversClass(SlackMessage::class)]
+#[CoversClass(TeamsMessage::class)]
 #[CoversClass(DatabaseMessage::class)]
 #[CoversClass(NotificationFailed::class)]
 #[CoversClass(NotificationSent::class)]
@@ -34,8 +40,10 @@ final class ChannelsAndMessagesCoverageTest extends TestCase
     #[Test]
     public function database_channel_persists_notification_data(): void
     {
-        $conn = new SqliteConnection(['memory' => true]);
-        $conn->connect();
+        $connections = ConnectionManager::fromArray([
+            'default' => ['driver' => 'sqlite', 'memory' => true],
+        ]);
+        $conn = $connections->write();
         $conn->pdo()->exec(
             'CREATE TABLE notifications (
                 id TEXT PRIMARY KEY,
@@ -48,7 +56,7 @@ final class ChannelsAndMessagesCoverageTest extends TestCase
             )'
         );
 
-        $query = new QueryBuilder($conn);
+        $query = (new QueryBuilder($connections))->table('other_table');
         $channel = new DatabaseChannel($query, 'notifications');
 
         $notifiable = new class implements NotifiableInterface {
@@ -70,6 +78,7 @@ final class ChannelsAndMessagesCoverageTest extends TestCase
         $row = $conn->pdo()->query('SELECT notifiable_id, data FROM notifications LIMIT 1')->fetch(\PDO::FETCH_ASSOC);
         $this->assertSame('user-1', $row['notifiable_id']);
         $this->assertSame('{"status":"ok"}', $row['data']);
+        $this->assertSame('other_table', $query->fromTable);
     }
 
     #[Test]
@@ -327,6 +336,28 @@ final class ChannelsAndMessagesCoverageTest extends TestCase
         $e = new CouldNotSendNotification('x');
         $this->assertInstanceOf(\RuntimeException::class, $e);
         $this->assertSame('x', $e->getMessage());
+    }
+
+    #[Test]
+    public function slack_fields_make_a_list_and_reuse_the_last_section(): void
+    {
+        $message = (new SlackMessage())->field('Version', '2.0')->field('Status', 'Done');
+        $this->assertSame([
+            ['type' => 'section', 'fields' => [
+                ['type' => 'mrkdwn', 'text' => "*Version*\n2.0"],
+                ['type' => 'mrkdwn', 'text' => "*Status*\nDone"],
+            ]],
+        ], $message->toArray()['blocks']);
+    }
+
+    #[Test]
+    public function teams_facts_precede_custom_sections(): void
+    {
+        $message = (new TeamsMessage())->section('Details', 'Done')->fact('Version', '2.0');
+        $this->assertSame([
+            ['facts' => [['name' => 'Version', 'value' => '2.0']]],
+            ['title' => 'Details', 'text' => 'Done'],
+        ], $message->toArray()['sections']);
     }
 
     private function ensureTempBasePath(): string

@@ -18,7 +18,7 @@ namespace MonkeysLegion\Notifications\Messages;
  */
 final class SlackMessage
 {
-    /** @var array<string, mixed> */
+    /** @var array{channel?: string, text?: string, mrkdwn?: bool, username?: string, icon_emoji?: string, icon_url?: string, blocks?: list<array<string, mixed>>, attachments?: list<array{color: string}>} */
     private array $payload = [];
 
     public function __construct(
@@ -126,21 +126,21 @@ final class SlackMessage
      */
     public function field(string $title, string $value, bool $markdown = true): self
     {
-        $lastBlock = &$this->payload['blocks'][count($this->payload['blocks'] ?? []) - 1];
-
-        if (!is_array($lastBlock) || ($lastBlock['type'] ?? '') !== 'section') {
-            // Create a new section if the last block isn't a section
-            $this->payload['blocks'][] = [
-                'type' => 'section',
-                'fields' => [],
-            ];
-            $lastBlock = &$this->payload['blocks'][count($this->payload['blocks']) - 1];
+        $blocks = $this->payload['blocks'] ?? [];
+        $index = array_key_last($blocks);
+        if ($index === null || ($blocks[$index]['type'] ?? '') !== 'section') {
+            $index = count($blocks);
+            $blocks[] = ['type' => 'section'];
         }
 
-        $lastBlock['fields'][] = [
+        $fields = $blocks[$index]['fields'] ?? [];
+        $fields = is_array($fields) ? array_values($fields) : [];
+        $fields[] = [
             'type' => $markdown ? 'mrkdwn' : 'plain_text',
             'text' => "*{$title}*\n{$value}",
         ];
+        $blocks[$index]['fields'] = $fields;
+        $this->payload['blocks'] = $blocks;
 
         return $this;
     }

@@ -1,13 +1,16 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Tests\Unit;
 
 use MonkeysLegion\Notifications\Channels\ChannelInterface;
 use MonkeysLegion\Notifications\Contracts\NotifiableInterface;
 use MonkeysLegion\Notifications\Contracts\NotificationInterface;
+use MonkeysLegion\Notifications\Jobs\SendNotificationJob;
 use MonkeysLegion\Notifications\NotificationManager;
+use MonkeysLegion\Queue\Contracts\QueueDispatcherInterface;
 use MonkeysLegion\Queue\Contracts\ShouldQueue;
-use MonkeysLegion\Queue\Dispatcher\QueueDispatcher;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -59,14 +62,15 @@ class NotificationManagerTest extends TestCase
     {
         $notifiable = $this->createStub(NotifiableInterface::class);
         $notification = $this->createStub(QueuedNotification::class);
-        $queue = $this->createMock(QueueDispatcher::class);
+        $queue = $this->createMock(QueueDispatcherInterface::class);
 
         $notification->method('via')->willReturn(['test-channel']);
         
         $manager = new NotificationManager(null, $queue);
         
         $queue->expects($this->once())
-            ->method('dispatch');
+            ->method('dispatch')
+            ->with($this->equalTo(new SendNotificationJob($notifiable, $notification)));
 
         $manager->send($notifiable, $notification);
     }

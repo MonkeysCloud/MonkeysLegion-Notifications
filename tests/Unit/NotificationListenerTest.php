@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Tests\Unit;
 
 use MonkeysLegion\Notifications\Attributes\AttributeProcessor;
@@ -7,6 +9,8 @@ use MonkeysLegion\Notifications\Contracts\NotifiableInterface;
 use MonkeysLegion\Notifications\Contracts\NotificationInterface;
 use MonkeysLegion\Notifications\NotificationListener;
 use MonkeysLegion\Notifications\NotificationManager;
+use MonkeysLegion\Events\EventDispatcher;
+use MonkeysLegion\Events\ListenerDescriptor;
 use MonkeysLegion\Events\ListenerProvider;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -43,7 +47,8 @@ class NotificationListenerTest extends TestCase
         $listeners = iterator_to_array($dispatcher->getListenersForEvent($event));
         
         $this->assertCount(1, $listeners);
-        $this->assertEquals([$listener, 'handle'], $listeners[0]);
+        $this->assertInstanceOf(ListenerDescriptor::class, $listeners[0]);
+        $this->assertSame([$listener, 'handle'], $listeners[0]->listener);
     }
 
     #[Test]
@@ -63,7 +68,7 @@ class NotificationListenerTest extends TestCase
             ->method('send')
             ->with($entity, $this->isInstanceOf(DummyNotificationInListener::class));
 
-        $listener->handle($event);
+        (new EventDispatcher($dispatcher))->dispatch($event);
     }
 
     #[Test]

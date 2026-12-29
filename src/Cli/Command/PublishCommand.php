@@ -136,9 +136,6 @@ final class PublishCommand extends Command
 
     /**
      * Ensure the target directory exists in the base path.
-     *
-     * @param string $path
-     * @return void
      */
     protected function ensureDirectoryExists(string $path, int $mode = 0755, bool $recursive = true): bool
     {
