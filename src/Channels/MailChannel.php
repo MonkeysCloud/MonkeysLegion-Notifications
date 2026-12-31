@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace MonkeysLegion\Notifications\Channels;
 
 use MonkeysLegion\Mail\Mailer;
@@ -11,11 +13,11 @@ use MonkeysLegion\Template\Renderer;
 class MailChannel implements ChannelInterface
 {
     /**
-     * Create a new mail channel instance.
+     * @param Renderer|\Closure(): Renderer $renderer
      */
     public function __construct(
         protected Mailer $mailer,
-        private Renderer $renderer
+        private Renderer|\Closure $renderer
     ) {
     }
 
@@ -69,7 +71,9 @@ class MailChannel implements ChannelInterface
         if ($message->view) {
             $data = $message->toArray()['viewData'];
 
-            return $this->renderer->render(
+            $renderer = $this->renderer instanceof \Closure ? ($this->renderer)() : $this->renderer;
+
+            return $renderer->render(
                 $message->view,
                 $data
             );

@@ -73,7 +73,9 @@ This package also exposes provider discovery metadata in `composer.json`:
 ```
 
 So if your bootstrap supports MonkeysLegion provider discovery, this provider can be auto-registered.
-This is the same convention used by MonkeysLegion packages that expose service providers.
+The provider loads channel dependencies only when used; it does not need a view renderer to boot CLI commands. Templated mail still requires a configured `Renderer` in the process that sends it (including queue workers).
+
+Mail and database channels are registered by default. Set `notifications.database.table` to change the database table. To enable `slack`, `teams`, or `webhook`, add those names to `notifications.channels` and supply the destination URL from your notifiable's `routeNotificationFor()` method.
 
 ## 📖 Basic Usage
 
