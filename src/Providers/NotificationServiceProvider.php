@@ -12,6 +12,9 @@ use MonkeysLegion\Mlc\Config;
 use MonkeysLegion\Notifications\Attributes\AttributeProcessor;
 use MonkeysLegion\Notifications\Channels\MailChannel;
 use MonkeysLegion\Notifications\Channels\DatabaseChannel;
+use MonkeysLegion\Notifications\Channels\SlackChannel;
+use MonkeysLegion\Notifications\Channels\TeamsChannel;
+use MonkeysLegion\Notifications\Channels\WebhookChannel;
 use MonkeysLegion\Notifications\NotificationListener;
 use MonkeysLegion\Notifications\NotificationManager;
 use MonkeysLegion\Query\Query\QueryBuilder;
@@ -29,10 +32,18 @@ class NotificationServiceProvider
     public static ?ListenerProvider $listenerProvider = null;
     public static ?NotificationListener $listener = null;
 
+    /**
+     * Channel dependencies are resolved only when needed. Keep optional positional
+     * overrides for standalone callers without asking the container to autowire them.
+     *
+     * @param Mailer|null $mailer
+     * @param Renderer|null $renderer
+     * @param QueryBuilder|null $queryBuilder
+     */
     public function register(
-        Mailer $mailer,
-        Renderer $renderer,
-        QueryBuilder $queryBuilder,
+        $mailer = null,
+        $renderer = null,
+        $queryBuilder = null,
         ?EventDispatcherInterface $events = null,
         ?QueueDispatcherInterface $queue = null,
         ?Config $config = null
@@ -48,18 +59,40 @@ class NotificationServiceProvider
         $container->set(NotificationManager::class, self::$manager);
 
         // Couple MailChannel with the Mailer service
-        self::$manager->extend('mail', function () use ($mailer, $renderer) {
-            return new MailChannel($mailer, $renderer);
+        self::$manager->extend('mail', static function () use ($container, $mailer, $renderer): MailChannel {
+            /** @var Mailer $channelMailer */
+            $channelMailer = $mailer ?? $container->get(Mailer::class);
+
+            return new MailChannel($channelMailer, $renderer ?? static function () use ($container): Renderer {
+                /** @var Renderer $viewRenderer */
+                $viewRenderer = $container->get(Renderer::class);
+
+                return $viewRenderer;
+            });
         });
 
         // Couple DatabaseChannel with QueryBuilder and Config
-        self::$manager->extend('database', function () use ($queryBuilder, $config) {
-            $table = $config?->get('table', 'notifications') ?? 'notifications';
+        self::$manager->extend('database', static function () use ($container, $queryBuilder, $config): DatabaseChannel {
+            $table = $config?->get('notifications.database.table', $config->get('table', 'notifications')) ?? 'notifications';
+            /** @var QueryBuilder $query */
+            $query = $queryBuilder ?? $container->get(QueryBuilder::class);
+
             return new DatabaseChannel(
-                $queryBuilder,
+                $query,
                 is_string($table) ? $table : 'notifications'
             );
         });
+
+        $channels = $config?->getArray('notifications.channels') ?? [];
+        if (in_array('slack', $channels, true)) {
+            self::$manager->extend('slack', static fn(): SlackChannel => new SlackChannel());
+        }
+        if (in_array('teams', $channels, true)) {
+            self::$manager->extend('teams', static fn(): TeamsChannel => new TeamsChannel());
+        }
+        if (in_array('webhook', $channels, true)) {
+            self::$manager->extend('webhook', static fn(): WebhookChannel => new WebhookChannel());
+        }
 
         // pre-register the AttributeProcessor so that it can be injected into the NotificationListener
         self::$processor = new AttributeProcessor(self::$manager);

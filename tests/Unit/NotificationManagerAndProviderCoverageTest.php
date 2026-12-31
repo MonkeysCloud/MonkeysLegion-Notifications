@@ -214,6 +214,27 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
     }
 
     #[Test]
+    public function container_can_register_provider_without_constructing_channel_dependencies(): void
+    {
+        $listeners = new ListenerProvider();
+        $unavailable = static fn() => throw new \LogicException('Channel resolved during boot');
+        $container = new Container([
+            ListenerProvider::class => $listeners,
+            Config::class => new Config([]),
+            Mailer::class => $unavailable,
+            Renderer::class => $unavailable,
+            QueryBuilder::class => $unavailable,
+        ]);
+        Container::setInstance($container);
+        $provider = new NotificationServiceProvider();
+
+        $container->call([$provider, 'register']);
+
+        $this->assertSame(NotificationServiceProvider::getManager(), $container->get(NotificationManager::class));
+        $this->assertSame($listeners, $provider->getListenerProvider());
+    }
+
+    #[Test]
     public function service_provider_registers_extensions_with_default_and_custom_table(): void
     {
         $listeners = new ListenerProvider();
@@ -316,7 +337,9 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
         };
         $manager->send($notifiable, $databaseNotification);
 
-        $provider->register($mailer, $renderer, $query, $events, $queue, new Config(['table' => 'custom_notifications']));
+        $provider->register($mailer, $renderer, $query, $events, $queue, new Config([
+            'notifications' => ['database' => ['table' => 'custom_notifications']],
+        ]));
         NotificationServiceProvider::getManager()->send($notifiable, $databaseNotification);
 
         $this->assertSame(1, (int) $conn->pdo()->query('SELECT COUNT(*) FROM notifications')->fetchColumn());
