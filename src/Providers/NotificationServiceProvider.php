@@ -12,6 +12,7 @@ use MonkeysLegion\Mlc\Config;
 use MonkeysLegion\Notifications\Attributes\AttributeProcessor;
 use MonkeysLegion\Notifications\Channels\MailChannel;
 use MonkeysLegion\Notifications\Channels\DatabaseChannel;
+use MonkeysLegion\Notifications\Channels\PushChannel;
 use MonkeysLegion\Notifications\Channels\SlackChannel;
 use MonkeysLegion\Notifications\Channels\TeamsChannel;
 use MonkeysLegion\Notifications\Channels\WebhookChannel;
@@ -92,6 +93,13 @@ class NotificationServiceProvider
         }
         if (in_array('webhook', $channels, true)) {
             self::$manager->extend('webhook', static fn(): WebhookChannel => new WebhookChannel());
+        }
+        $factory = new ChannelFactory($config);
+        if (in_array('sms', $channels, true)) {
+            self::$manager->extend('sms', $factory->sms(...));
+        }
+        if (in_array('push', $channels, true)) {
+            self::$manager->extend('push', static fn(): PushChannel => $factory->push($events));
         }
 
         // pre-register the AttributeProcessor so that it can be injected into the NotificationListener

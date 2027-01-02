@@ -8,6 +8,11 @@
             "MonkeysLegion\\Notifications\\": "src/"
         }
     },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    },
     "minimum-stability": "stable",
     "require-dev": {
         "ext-pdo_sqlite": "*",
@@ -29,6 +34,10 @@
         "monkeyscloud/monkeyslegion-template": "^2.0",
         "psr/event-dispatcher": "^1.0",
         "psr/log": "^3.0"
+    },
+    "suggest": {
+        "ext-curl": "Required for Slack, Teams, webhook, SMS and push. APNs needs HTTP/2 support in it",
+        "ext-openssl": "Required for push"
     },
     "extra": {
         "monkeyslegion": {
