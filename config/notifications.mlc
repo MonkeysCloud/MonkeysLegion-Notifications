@@ -2,3 +2,48 @@
 #
 # Controls the notifications table name used when publishing migrations.
 table = "notifications"
+
+# Settings of the channels. Mail and database are always on.
+notifications {
+    # Also: "slack", "teams", "webhook", "sms", "push"
+    channels = []
+
+    sms {
+        # twilio or vonage
+        driver = ${SMS_DRIVER:-twilio}
+
+        twilio {
+            account_sid = ${TWILIO_ACCOUNT_SID:-null}
+            auth_token  = ${TWILIO_AUTH_TOKEN:-null}
+            # A number, a sender name, or the ID of a messaging service
+            from        = ${TWILIO_FROM:-null}
+        }
+
+        vonage {
+            api_key    = ${VONAGE_API_KEY:-null}
+            api_secret = ${VONAGE_API_SECRET:-null}
+            from       = ${VONAGE_FROM:-null}
+        }
+    }
+
+    push {
+        # The service of device tokens that are plain text: fcm or apns
+        default = ${PUSH_DEFAULT:-fcm}
+
+        fcm {
+            # The service account file from the Firebase console, or its content
+            credentials = ${FCM_CREDENTIALS:-null}
+        }
+
+        apns {
+            team_id     = ${APNS_TEAM_ID:-null}
+            key_id      = ${APNS_KEY_ID:-null}
+            # The bundle ID of the app
+            topic       = ${APNS_TOPIC:-null}
+            # The .p8 file, or its content
+            private_key = ${APNS_PRIVATE_KEY:-null}
+            # true for apps that Xcode installed
+            sandbox     = ${APNS_SANDBOX:-false}
+        }
+    }
+}

@@ -4,11 +4,11 @@ A multi-channel notification system for the MonkeysLegion framework. Deeply inte
 
 ## 🚀 Overview
 
-MonkeysLegion Notifications allows you to send messages across various delivery channels (like Mail and Database) following a clean, expressive API. It supports asynchronous delivery out-of-the-box by leveraging the `MonkeysLegion-Queue` system.
+MonkeysLegion Notifications allows you to send messages across various delivery channels (Mail, Database, Slack, Teams, SMS, Push and webhooks) following a clean, expressive API. It supports asynchronous delivery out-of-the-box by leveraging the `MonkeysLegion-Queue` system.
 
 ## ✨ Features
 
-- 📨 **Multi-Channel Delivery** - Send notifications via Mail, Database, and more.
+- 📨 **Multi-Channel Delivery** - Mail, Database, Slack, Teams, [SMS](#-sms) (Twilio, Vonage), [Push](#-push) (FCM, APNs) and webhooks.
 - ⚡ **Queue Integration** - Automatically background heavy notification dispatches (e.g., SMTP) using the `ShouldQueue` interface.
 - 🎯 **Notifiable Entities** - Easy integration with your Models/Entities via the `Notifiable` trait.
 - 🏷️ **Attribute Triggers** - Trigger notifications automatically using PHP 8 attributes on DTOs or Entity properties.
@@ -75,7 +75,7 @@ This package also exposes provider discovery metadata in `composer.json`:
 So if your bootstrap supports MonkeysLegion provider discovery, this provider can be auto-registered.
 The provider loads channel dependencies only when used; it does not need a view renderer to boot CLI commands. Templated mail still requires a configured `Renderer` in the process that sends it (including queue workers).
 
-Mail and database channels are registered by default. Set `notifications.database.table` to change the database table. To enable `slack`, `teams`, or `webhook`, add those names to `notifications.channels` and supply the destination URL from your notifiable's `routeNotificationFor()` method.
+Mail and database channels are registered by default. Set `notifications.database.table` to change the database table. To enable `slack`, `teams`, `webhook`, `sms` or `push`, add those names to `notifications.channels`. Your notifiable's `routeNotificationFor()` method gives the destination: a URL, a phone number or device tokens.
 
 ## 📖 Basic Usage
 
@@ -153,9 +153,106 @@ class Account
 
 The `AttributeProcessor` scans for these triggers during event lifespan. For more detailed examples and advanced usage (including private getters and global listener mapping), check the [Notification Listener Usage Guide](notification_listener_usage.md).
 
+## 📱 SMS
+
+Add `sms` to `notifications.channels` and set the keys of one service:
+
+```env
+SMS_DRIVER=twilio          # or vonage
+
+TWILIO_ACCOUNT_SID=AC...
+TWILIO_AUTH_TOKEN=
+TWILIO_FROM=+15005550006   # a number, a sender name, or a messaging service (MG...)
+
+VONAGE_API_KEY=
+VONAGE_API_SECRET=
+VONAGE_FROM=MyShop
+```
+
+```php
+use MonkeysLegion\Notifications\Messages\SmsMessage;
+
+// In the notifiable: with a plus sign and the country code
+public function routeNotificationForSms(): ?string
+{
+    return $this->phone; // +14155550123
+}
+
+// In the notification, with 'sms' in via()
+public function toSms($notifiable): SmsMessage
+{
+    return new SmsMessage("Your order {$this->number} is on its way.");
+}
+```
+
+Without `toSms()`, the channel sends `message` from `toArray()`. A person without a number gets nothing. An empty text or a number without a country code throws `CouldNotSendNotification`. The channel does not try again by itself, because that could send and charge a message twice.
+
+## 🔔 Push
+
+Add `push` to `notifications.channels`. Use FCM for Android, web, and Apple apps with Firebase. Use APNs for Apple apps without Firebase. You can use both.
+
+```env
+PUSH_DEFAULT=fcm                            # the service of tokens that are plain text
+
+FCM_CREDENTIALS=/run/secrets/firebase.json  # service account file, or its content
+
+APNS_TEAM_ID=
+APNS_KEY_ID=
+APNS_TOPIC=com.example.app
+APNS_PRIVATE_KEY=/run/secrets/AuthKey.p8    # file, or its content
+APNS_SANDBOX=false                          # true for apps that Xcode installed
+```
+
+```php
+use MonkeysLegion\Notifications\Messages\PushMessage;
+use MonkeysLegion\Notifications\Push\DeviceToken;
+
+// In the notifiable: one token or a list
+public function routeNotificationForPush(): array
+{
+    return [
+        'token-of-the-default-service',
+        DeviceToken::apns($this->iphoneToken),
+    ];
+}
+
+// In the notification, with 'push' in via()
+public function toPush($notifiable): PushMessage
+{
+    return (new PushMessage('Order shipped', "Order {$this->number} is on its way."))
+        ->data(['order' => $this->number])
+        ->badge(1)
+        ->sound()
+        ->ttl(3600)
+        ->collapseKey('order');
+}
+```
+
+There are also `image()` and `lowPriority()`. A message with only `data()` is silent. Without `toPush()`, the channel sends `title` and `message` from `toArray()`.
+
+Each device gets its own request. When one fails, the others still get the message, and the channel throws `CouldNotSendNotification` at the end.
+
+When an app is removed from a device, its token never works again. The channel does not count that as a failure. It dispatches `PushTokenExpired`, so delete the token there:
+
+```php
+use MonkeysLegion\Notifications\Events\PushTokenExpired;
+
+$listenerProvider->add(PushTokenExpired::class, function (PushTokenExpired $event) use ($devices): void {
+    $devices->deleteByToken($event->token->token);
+});
+```
+
+SMS and push need `ext-curl`. Push also needs `ext-openssl`, and APNs needs cURL with HTTP/2.
+
+For another service, implement `SmsTransportInterface` or `PushTransportInterface` and register the channel with `extend()`:
+
+```php
+$manager->extend('sms', fn () => new SmsChannel(new MyTransport()));
+```
+
 ## 🔌 Custom Channels (Open Channels)
 
-MonkeysLegion Notifications is an **open channels package**. This means you can easily extend it by adding your own delivery channels (e.g., Slack, SMS, Push).
+MonkeysLegion Notifications is an **open channels package**. This means you can easily extend it by adding your own delivery channels (e.g., Discord).
 
 To register a custom channel, use the `extend` method on the `NotificationManager`:
 
@@ -178,20 +275,29 @@ monkeyslegion-notifications/
 │   ├── Channels/
 │   │   ├── ChannelInterface.php    # Blueprint for all drivers
 │   │   ├── DatabaseChannel.php     # Logic for saving to DB
-│   │   └── MailChannel.php         # Logic for sending emails
+│   │   ├── MailChannel.php         # Logic for sending emails
+│   │   ├── PushChannel.php         # Push messages to phones
+│   │   ├── SlackChannel.php        # Slack webhooks
+│   │   ├── SmsChannel.php          # Text messages
+│   │   ├── TeamsChannel.php        # Microsoft Teams webhooks
+│   │   └── WebhookChannel.php      # Signed webhooks
 │   ├── Contracts/
 │   │   ├── NotifiableInterface.php # For entities that receive notifications
 │   │   └── NotificationInterface.php # For the notification classes themselves
 │   ├── Events/
 │   │   ├── NotificationSent.php    # PSR-14 event
-│   │   └── NotificationFailed.php  # PSR-14 event
+│   │   ├── NotificationFailed.php  # PSR-14 event
+│   │   └── PushTokenExpired.php    # PSR-14 event
 │   ├── Exceptions/
 │   │   └── CouldNotSendNotification.php
+│   ├── Http/                       # Client for the SMS and push services
 │   ├── Jobs/
 │   │   └── SendNotificationJob.php  # Queue wrapper
 │   ├── Messages/
 │   │   ├── MailMessage.php         # Fluent builder for mail content
 │   │   └── DatabaseMessage.php     # Formatter for DB arrays
+│   ├── Push/                       # FCM and APNs
+│   ├── Sms/                        # Twilio and Vonage
 │   ├── Traits/
 │   │   └── Notifiable.php          # The "Glue" for your User/Entity models
 │   └── NotificationManager.php     # The "Dispatcher" (Entry point)
@@ -210,10 +316,6 @@ This package is designed as a **Producer**. It formats messages and submits them
     - > [!NOTE] Implement the `ShouldSync` interface to force immediate execution. For full details on the queue system, visit the [MonkeysLegion Queue Documentation](https://monkeyslegion.com/docs/packages/queue).
 - **Database**: Records are persisted using `MonkeysLegion-Query`.
 - **Mail**: Content is handed over to `MonkeysLegion-Mail`.
-
-## 🚦 TODO
-
-- [ ] Slack & SMS & Push Notifications integration
 
 ---
 Made with ❤️ by MonkeysLegion
