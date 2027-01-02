@@ -144,17 +144,14 @@ final class NotificationManagerAndProviderCoverageTest extends TestCase
 
         $failingManager = $this->createStub(NotificationManager::class);
         $failingManager->method('sendNow')->willThrowException(new \RuntimeException('x'));
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects($this->once())->method('warning')->with(
-            'Failed to dispatch SendNotificationJob',
-            ['notifiable' => $notifiable, 'notification' => $notification, 'message' => 'x'],
-        );
-
+        $logger = $this->createStub(LoggerInterface::class);
         $container = new \MonkeysLegion\DI\Container([
             NotificationManager::class => $failingManager,
             LoggerInterface::class => $logger,
         ]);
         \MonkeysLegion\DI\Container::setInstance($container);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('x');
         $job->handle();
     }
 

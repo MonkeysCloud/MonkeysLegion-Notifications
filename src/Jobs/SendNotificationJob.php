@@ -10,7 +10,6 @@ use MonkeysLegion\Notifications\Contracts\NotificationInterface;
 use MonkeysLegion\Notifications\NotificationManager;
 use MonkeysLegion\Queue\Contracts\ShouldQueue;
 use MonkeysLegion\Queue\Contracts\DispatchableJobInterface;
-use Psr\Log\LoggerInterface;
 
 class SendNotificationJob implements ShouldQueue, DispatchableJobInterface
 {
@@ -30,22 +29,8 @@ class SendNotificationJob implements ShouldQueue, DispatchableJobInterface
      */
     public function handle(): void
     {
-        try {
-            /** @var NotificationManager $manager */
-            $manager = $this->resolve(NotificationManager::class);
-            $manager->sendNow($this->notifiable, $this->notification);
-        } catch (\Throwable $e) {
-            if (!$this->has(LoggerInterface::class)) {
-                throw $e;
-            }
-
-            /** @var LoggerInterface $logger */
-            $logger = $this->resolve(LoggerInterface::class);
-            $logger->warning('Failed to dispatch SendNotificationJob', [
-                'notifiable' => $this->notifiable,
-                'notification' => $this->notification,
-                'message' => $e->getMessage(),
-            ]);
-        }
+        /** @var NotificationManager $manager */
+        $manager = $this->resolve(NotificationManager::class);
+        $manager->sendNow($this->notifiable, $this->notification);
     }
 }
